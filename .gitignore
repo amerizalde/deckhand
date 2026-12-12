@@ -1,6 +1,7 @@
 node_modules/
 bin/*.exe
 core/pin.json
+config.local.json
 *.log
 *.token
 node_modules

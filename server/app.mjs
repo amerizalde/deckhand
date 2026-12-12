@@ -1,13 +1,14 @@
 // Deckhand sidecar — plain node:http, binds 127.0.0.1. No deps. (plan M1.5/M3.2)
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { YtmBridge } from '../core/ytm-bridge.mjs';
 import { RateLimiter } from '../core/ratelimit.mjs';
 import { fetchById, ytDlpJson } from '../core/yt-dlp.mjs';
 import { neSearch } from '../core/ne-bridge.mjs';
+import { normalizeCrate } from '../core/config.mjs';
 
 // SoundCloud search runs through yt-dlp's scsearch2 extractor (zero-maintenance:
 // yt-dlp ships and rotates the client_id; we only parse the JSON).
@@ -34,7 +35,18 @@ const PANEL = join(ROOT, 'panel');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const PORT = Number(process.env.DECKHAND_PORT || 8790);
 const TOKEN = process.env.DECKHAND_TOKEN || ''; // empty = dev mode (loopback only)
-const CRATE = process.env.DECKHAND_CRATE || join(ROOT, '..', 'crate');
+// Download directory: env var beats the panel setting (config.local.json) beats the default.
+// The panel can change it at runtime; the change survives restarts.
+const CONFIG_FILE = join(ROOT, 'config.local.json');
+const DEFAULT_CRATE = join(ROOT, '..', 'crate');
+let crate = resolvePath(process.env.DECKHAND_CRATE || DEFAULT_CRATE);
+try {
+  const saved = JSON.parse(await readFile(CONFIG_FILE, 'utf8'));
+  if (!process.env.DECKHAND_CRATE && saved.crate) {
+    const n = normalizeCrate(saved.crate, DEFAULT_CRATE);
+    if (n.ok) crate = n.dir;
+  }
+} catch { /* no config file yet */ }
 const COOKIES = process.env.DECKHAND_YTM_COOKIES || '';
 const NE_COOKIES = process.env.DECKHAND_NE_COOKIES || ''; // NetEase needs a login cookie to stream
 
@@ -54,7 +66,7 @@ function enqueueDownload(meta) {
     job.state = 'downloading';
     try {
       const cookies = (meta.source === 'ne' && NE_COOKIES) ? NE_COOKIES : (COOKIES || undefined);
-      const r = await fetchById(meta, { outDir: CRATE, cookiesFile: cookies });
+      const r = await fetchById(meta, { outDir: crate, cookiesFile: cookies });
       job.path = r.path; job.state = 'done'; ready.push(jobId);
     } catch (e) {
       job.state = 'error'; job.error = String(e.stderr || e.message || e);
@@ -109,6 +121,21 @@ async function handler(req, res) {
     return send(400, { error: 'unknown service ' + service });
   }
 
+  if (url.pathname === '/api/config') {
+    if (req.method === 'GET') return send(200, { crate, defaultCrate: DEFAULT_CRATE });
+    if (req.method === 'POST') {
+      const body = await readJson(req);
+      const n = normalizeCrate(body.crate, DEFAULT_CRATE);
+      if (!n.ok) return send(400, { error: n.error });
+      try { await mkdir(n.dir, { recursive: true }); } catch (e) { return send(400, { error: 'cannot create ' + n.dir + ': ' + (e.message || e) }); }
+      crate = n.dir;
+      try { await writeFile(CONFIG_FILE, JSON.stringify({ crate }, null, 2)); } catch { /* not fatal */ }
+      console.log('download directory set to', crate);
+      return send(200, { crate });
+    }
+    return send(405, { error: 'GET or POST' });
+  }
+
   if (url.pathname === '/api/download' && req.method === 'POST') {
     const body = await readJson(req);
     if (!body?.videoId && !body?.sourceUrl) return send(400, { error: 'videoId or sourceUrl required' });
@@ -140,6 +167,6 @@ function readJson(req) {
   });
 }
 
-await mkdir(CRATE, { recursive: true });
+await mkdir(crate, { recursive: true });
 createServer((req, res) => handler(req, res).catch(e => { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message || e) })); }))
-  .listen(PORT, '127.0.0.1', () => console.log(`Deckhand sidecar on http://127.0.0.1:${PORT} crate=${CRATE} token=${TOKEN ? 'on' : 'OFF(dev)'}`));
+  .listen(PORT, '127.0.0.1', () => console.log(`Deckhand sidecar on http://127.0.0.1:${PORT} crate=${crate} token=${TOKEN ? 'on' : 'OFF(dev)'}`));

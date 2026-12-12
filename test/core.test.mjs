@@ -1,6 +1,8 @@
-import { test } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deckhandId, baseName, parseName, sanitize, seedOf } from '../core/naming.mjs';
+import path from 'node:path';
+import { deckhandId, seedOf, baseName, parseName, sanitize } from '../core/naming.mjs';
+import { normalizeCrate } from '../core/config.mjs';
 import { parseCookies, YtmBridge } from '../core/ytm-bridge.mjs';
 import { RateLimiter } from '../core/ratelimit.mjs';
 import { buildArgs } from '../core/yt-dlp.mjs';
@@ -120,4 +122,13 @@ test('live: YTM search + metadata (network; DECKHAND_LIVE=1)', async () => {
   const meta = await y.songById(s.videoId);
   assert.ok(meta.title.length > 0);
   assert.equal(meta.videoId, s.videoId);
+});
+
+test('normalizeCrate: absolute accepted, relative rejected, blank falls back to default', () => {
+  const abs = path.resolve('.'); // guaranteed absolute on any platform
+  assert.equal(normalizeCrate(abs, 'ignored').dir, abs);
+  const rel = normalizeCrate('just/relative', abs);
+  assert.equal(rel.ok, false);
+  assert.match(rel.error, /absolute/);
+  assert.equal(normalizeCrate('', abs).dir, abs);
 });

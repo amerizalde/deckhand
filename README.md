@@ -52,7 +52,8 @@ Open <http://127.0.0.1:8790/> and you're looking at the panel.
 1. Pick a service tab (YouTube Music, SoundCloud, NetEase).
 2. Search. Results show title, artist, length, artwork.
 3. Press **fetch**. The job bar at the bottom tracks it: `fetching…` then `✓ → Mixxx queue`.
-4. Finished audio sits in the crate folder (a `crate/` next to the repo, by default):
+4. Finished audio lands in your download folder (the footer shows where; press **change** to point
+   it somewhere else, e.g. a folder Mixxx scans as a crate). The setting is remembered.
    - **Mixxx 2.5.4:** drag the file onto a deck, or add the folder as a crate and rescan.
    - **Mixxx 2.6-beta:** install the screen once, and after that fetched tracks show up on deck 1
      by themselves:
@@ -80,7 +81,7 @@ All optional. Set them as environment variables before `npm start`.
 |---|---|---|
 | `DECKHAND_PORT` | `8790` | port, always bound to 127.0.0.1 |
 | `DECKHAND_TOKEN` | *(empty)* | if set, every API call needs this token; empty means local-dev mode |
-| `DECKHAND_CRATE` | `../crate` | where finished tracks land |
+| `DECKHAND_CRATE` | `../crate` | where finished tracks land; the panel's **change** button overrides it at runtime (persisted in `config.local.json`, gitignored) |
 | `DECKHAND_YTM_COOKIES` | *(unset)* | Netscape cookie file for YouTube member content |
 | `DECKHAND_NE_COOKIES` | *(unset)* | Netscape cookie file for NetEase playback |
 
@@ -94,6 +95,7 @@ The panel is just a client of a small JSON API, so you can script it yourself:
 | `GET /api/search?service=ytm\|sc\|ne&q=...` | search results |
 | `POST /api/download` | queue a track: post back the search result JSON, returns `{jobId}` |
 | `GET /api/jobs` | state of every job |
+| `GET /api/config` · `POST /api/config {crate}` | read / set the download directory (saved to `config.local.json`) |
 | `GET /api/pending` | the next finished track for the Mixxx screen (`204` when idle) |
 
 ## Layout

@@ -108,6 +108,23 @@ async function pollJobs(onceSoon) {
   } catch { /* sidecar briefly down */ }
 }
 
+// ---- download directory ----
+async function loadConfig() {
+  try {
+    const c = await api('/api/config');
+    $('#cratedir').textContent = c.crate;
+  } catch { $('#cratedir').textContent = '?'; }
+}
+$('#crateset').onclick = async () => {
+  const cur = $('#cratedir').textContent;
+  const dir = prompt('Download directory (absolute path, e.g. D:\\music\\deckhand):', cur);
+  if (dir === null || dir.trim() === '' || dir === cur) return;
+  try {
+    const c = await api('/api/config', { method: 'POST', body: JSON.stringify({ crate: dir.trim() }) });
+    $('#cratedir').textContent = c.crate;
+  } catch (e) { alert('could not change download directory: ' + e.message); }
+};
+
 // ---- connection + token ----
 async function ping() {
   const c = $('#conn');
@@ -140,4 +157,5 @@ document.addEventListener('keydown', (e) => {
 });
 $('#note').innerHTML = '<span class="warn">' + esc(NOTES.ytm) + '</span>';
 ping(); setInterval(ping, 10000);
+loadConfig();
 pollJobs();
