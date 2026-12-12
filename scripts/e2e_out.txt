@@ -1,0 +1,41 @@
+sidecar already running, reusing
+sidecar ping: {'ok': True, 'name': 'deckfetch', 'version': '0.1.0'}
+loopMIDI DeckFetch port: present
+search results: 20
+  - Get Lucky (feat. Pharrell Williams and Nile Rodgers) / Daft Punk,Pharrell Williams,Nile Rodgers 4D7u5KF7SP8 MUSIC_VIDEO_TYPE_ATV
+  - Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers) / Daft Punk,Pharrell Williams,Nile Rodgers Rgrt_8mXrK8 MUSIC_VIDEO_TYPE_ATV
+  - End of Line (From "TRON: Legacy"/Score) / Daft Punk NOMa56y_Was MUSIC_VIDEO_TYPE_ATV
+DOWNLOADED: F:\workspace\deckfetch\crate\Daft Punk, Pharrell Williams, Nile Rodgers - Get Lucky (feat. Pharrell Williams and Nile Rodgers) [DeckFetchId-2d1d11ba].m4a 5979550 bytes
+close dialog: 'Allow Mixxx to hide the menu bar?'
+close dialog: 'Allow Mixxx to hide the menu bar?'
+close dialog: 'Allow Mixxx to hide the menu bar?'
+mixxx exited
+PASS poll ok
+PASS doLoad file
+PASS doLoad returned
+PASS deck/library engaged
+  | 10:13:41.023 Debug [Controller] DeckFetch doLoad -> F:/workspace/deckfetch/test/Artist - Test [DeckFetchId-00000001].mp3
+  | 10:16:19.009 Debug [Controller] DeckFetch doLoad -> F:/workspace/deckfetch/test/Artist - Test [DeckFetchId-00000001].mp3
+  | 10:16:19.010 Debug [Controller] DeckFetch doLoad returned
+  | 10:18:39.829 Debug [Controller] DeckFetch doLoad -> F:/workspace/deckfetch/test/Artist - Test [DeckFetchId-00000001].mp3
+  | 10:18:39.829 Debug [Controller] DeckFetch doLoad returned
+  | 11:30:05.345 Debug [Controller] DeckFetch poll -> http://127.0.0.1:8790/api/pending
+  | 11:30:05.354 Debug [Controller] DeckFetch poll status 200
+  | 11:30:05.354 Debug [Controller] DeckFetch doLoad -> F:\workspace\deckfetch\crate\Daft Punk, Pharrell Williams, Nile Rodgers - Get Lucky (feat. Pharrell Williams
+  | 11:30:05.354 Debug [Controller] DeckFetch doLoad returned
+  | 11:30:05.735 Debug [Main] TrackDAO - getTrackId(): Track location not found in library: "F:/workspace/deckfetch/crate/Daft Punk, Pharrell Williams, Nile Rodgers
+  | 11:30:05.736 Warning [Main] Using type "mp4" instead of "m4a" according to the detected MIME type QMimeType("video/mp4") of file "F:/workspace/deckfetch/crate/D
+  | 11:30:05.737 Warning [Main] Using type "mp4" instead of "m4a" according to the detected MIME type QMimeType("video/mp4") of file "F:/workspace/deckfetch/crate/D
+  | 11:30:05.737 Warning [Main] Using type "mp4" instead of "m4a" according to the detected MIME type QMimeType("video/mp4") of file "F:/workspace/deckfetch/crate/D
+  | 11:30:05.737 Info [Main] SoundSourceProxy - Parsing missing artist/title from file name: "F:/workspace/deckfetch/crate/Daft Punk, Pharrell Williams, Nile Rodger
+  | 11:30:05.739 Debug [Main] TrackDAO - TrackDAO: Adding track "F:/workspace/deckfetch/crate/Daft Punk, Pharrell Williams, Nile Rodgers - Get Lucky (feat. Pharrell
+  | 11:30:05.772 Warning [Thread (pooled)] Using type "mp4" instead of "m4a" according to the detected MIME type QMimeType("video/mp4") of file "F:/workspace/deckfe
+  | 11:33:03.131 Debug [Controller] DeckFetch poll -> http://127.0.0.1:8790/api/pending
+  | 11:33:03.139 Debug [Controller] DeckFetch poll status 200
+  | 11:33:03.139 Debug [Controller] DeckFetch doLoad -> F:\workspace\deckfetch\crate\Daft Punk, Pharrell Williams, Nile Rodgers - Get Lucky (feat. Pharrell Williams
+  | 11:33:03.140 Debug [Controller] DeckFetch doLoad returned
+  | 11:33:03.566 Warning [Main] Using type "mp4" instead of "m4a" according to the detected MIME type QMimeType("video/mp4") of file "F:/workspace/deckfetch/crate/D
+  | 11:33:03.566 Warning [Main] Using type "mp4" instead of "m4a" according to the detected MIME type QMimeType("video/mp4") of file "F:/workspace/deckfetch/crate/D
+  | 11:33:03.592 Warning [CachingReaderWorker 1] Using type "mp4" instead of "m4a" according to the detected MIME type QMimeType("video/mp4") of file "F:/workspace/
+  | 11:33:03.592 Warning [CachingReaderWorker 1] Using type "mp4" instead of "m4a" according to the detected MIME type QMimeType("video/mp4") of file "F:/workspace/
+E2E_RC=0

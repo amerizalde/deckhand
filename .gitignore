@@ -1,0 +1,7 @@
+node_modules/
+bin/*.exe
+core/pin.json
+*.log
+*.token
+node_modules
+spike*.log

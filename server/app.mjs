@@ -1,0 +1,89 @@
+// Deckhand sidecar — plain node:http, binds 127.0.0.1. No deps. (plan M1.5/M3.2)
+import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { YtmBridge } from '../core/ytm-bridge.mjs';
+import { RateLimiter } from '../core/ratelimit.mjs';
+import { fetchById } from '../core/yt-dlp.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const PORT = Number(process.env.DECKHAND_PORT || 8790);
+const TOKEN = process.env.DECKHAND_TOKEN || ''; // empty = dev mode (loopback only)
+const CRATE = process.env.DECKHAND_CRATE || join(ROOT, '..', 'crate');
+const COOKIES = process.env.DECKHAND_YTM_COOKIES || '';
+
+const limiter = new RateLimiter({ max: 3, minGapMs: 110 });
+const dlLimiter = new RateLimiter({ max: 1, minGapMs: 2000 });
+const ytm = COOKIES ? await YtmBridge.fromCookieFile(COOKIES) : new YtmBridge();
+
+const jobs = new Map();       // jobId -> {state, meta, path, error}
+const ready = [];             // completed jobIds awaiting deck pickup
+let jobSeq = 0;
+
+function enqueueDownload(meta) {
+  const jobId = 'j' + (++jobSeq) + '-' + randomBytes(3).toString('hex');
+  const job = { id: jobId, state: 'queued', meta, path: null, error: null, createdAt: Date.now() };
+  jobs.set(jobId, job);
+  dlLimiter.run('yt-dlp', async () => {
+    job.state = 'downloading';
+    try {
+      const r = await fetchById(meta, { outDir: CRATE, cookiesFile: COOKIES || undefined });
+      job.path = r.path; job.state = 'done'; ready.push(jobId);
+    } catch (e) {
+      job.state = 'error'; job.error = String(e.stderr || e.message || e);
+    }
+  }).catch(() => {});
+  return job;
+}
+
+async function handler(req, res) {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(obj === null || obj === undefined ? '' : JSON.stringify(obj)); };
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-deckhand-token,content-type', 'access-control-allow-methods': 'GET,POST,OPTIONS' }); return res.end(); }
+  if (TOKEN && req.headers['x-deckhand-token'] !== TOKEN) return send(401, { error: 'bad token' });
+
+  if (url.pathname === '/ping') return send(200, { ok: true, name: 'deckhand', version: '0.1.0' });
+
+  if (url.pathname === '/api/search') {
+    const q = url.searchParams.get('q') || '';
+    if (!q) return send(400, { error: 'q required' });
+    const items = await limiter.run('music.youtube.com', () => ytm.search(q), 'search:' + q);
+    return send(200, { items });
+  }
+
+  if (url.pathname === '/api/download' && req.method === 'POST') {
+    const body = await readJson(req);
+    if (!body?.videoId) return send(400, { error: 'videoId required' });
+    const job = enqueueDownload(body);
+    return send(202, { jobId: job.id });
+  }
+
+  if (url.pathname === '/api/jobs') {
+    return send(200, { jobs: [...jobs.values()].map(j => ({ id: j.id, state: j.state, path: j.path, error: j.error, title: j.meta?.title })) });
+  }
+
+  if (url.pathname === '/api/pending') { // consumed by the Mixxx QML panel
+    while (ready.length) {
+      const j = jobs.get(ready.shift());
+      if (j?.state === 'done' && j.path) return send(200, { path: j.path, play: true });
+    }
+    return send(204, null);
+  }
+
+  send(404, { error: 'not found' });
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', c => { data += c; if (data.length > 1e6) reject(new Error('body too big')); });
+    req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+
+await mkdir(CRATE, { recursive: true });
+createServer((req, res) => handler(req, res).catch(e => { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message || e) })); }))
+  .listen(PORT, '127.0.0.1', () => console.log(`Deckhand sidecar on http://127.0.0.1:${PORT} crate=${CRATE} token=${TOKEN ? 'on' : 'OFF(dev)'}`));

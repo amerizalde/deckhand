@@ -1,0 +1,13 @@
+{
+  "name": "deckhand",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deckhand sidecar: fetch streaming audio (YTM et al.) and queue it onto Mixxx decks",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server/app.mjs",
+    "test": "node --test test/core.test.mjs",
+    "fetch-bins": "node scripts/fetch-bin.mjs"
+  }
+}
