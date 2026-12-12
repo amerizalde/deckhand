@@ -19,11 +19,19 @@ HTTP, so no GPL boundary is ever crossed: **nothing is linked into Mixxx, no Mix
                                         └─► PlayerManager.loadTrackFromLocationUrl → Deck 1
 ```
 
+## Services (v1)
+
+| Service | Search | Fetch to deck | Notes |
+|---|---|---|---|
+| YouTube Music | ✅ live (INNERTUBE, zero-key) | ✅ **E2E verified** | Premium cookies optional (hd/age-gate) |
+| SoundCloud | ✅ live (`scsearch2` via yt-dlp) | ✅ indie verified (mp3/aac) | major-label tracks are DRM-gated → per-track error, no crash |
+| NetEase (网易云音乐) | ✅ live (cloudsearch, anonymous) | needs account cookie | anonymous streaming is fully gated by NetEase; set `DECKHAND_NE_COOKIES` |
+
 ## Run
 
 ```bash
 npm run fetch-bins   # downloads pinned yt-dlp.exe, records SHA-256 in core/pin.json
-npm test             # 9 core unit tests (node --test)
+npm test             # 12 core unit tests (node --test)
 npm start            # sidecar on http://127.0.0.1:8790
 ```
 
@@ -35,6 +43,7 @@ Environment (all optional):
 | `DECKHAND_TOKEN` | *(empty)* | require `X-Deckhand-Token`; empty = dev-mode loopback |
 | `DECKHAND_CRATE` | `../crate` | output folder Mixxx watches / scans |
 | `DECKHAND_YTM_COOKIES` | *(unset)* | Netscape cookie file → YTM bridge sends signed SAPISIDHASH requests (member quality, R18) |
+| `DECKHAND_NE_COOKIES` | *(unset)* | Netscape cookie file for NetEase (music.163.com) — required to stream/download NE tracks |
 
 ## API
 
