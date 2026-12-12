@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { readdir, writeFile, mkdir, stat, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { baseName, deckhandId } from './naming.mjs';
+import { baseName, deckhandId, seedOf } from './naming.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const BIN = join(ROOT, 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
@@ -16,17 +16,27 @@ export async function assertBin() {
   if (s.size < 1_000_000) throw new Error('yt-dlp binary looks truncated: ' + BIN);
 }
 
-export function buildArgs({ videoId, outDir, base, cookiesFile, proxy }) {
+export function buildArgs({ videoId, sourceUrl, outDir, base, cookiesFile, proxy }) {
   const args = [
-    '-f', 'bestaudio[ext=m4a]/bestaudio/best',
+    '-f', 'bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best',
     '--no-playlist', '--no-warnings', '--newline',
     '--restrict-filenames',
     '-o', join(outDir, `${base}.%(ext)s`),
   ];
   if (cookiesFile) args.push('--cookies', cookiesFile);
   if (proxy) args.push('--proxy', proxy);
-  args.push(`https://music.youtube.com/watch?v=${videoId}`);
+  args.push(sourceUrl || `https://music.youtube.com/watch?v=${videoId}`);
   return args;
+}
+
+// JSON-mode yt-dlp invocation for search extractors (e.g. scsearch2:<query>).
+export function ytDlpJson(args) {
+  return new Promise((resolve, reject) => {
+    execFile(BIN, ['-J', '--no-warnings', ...args], { maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+      if (err) return reject(Object.assign(err, { stdout, stderr }));
+      try { resolve(JSON.parse(stdout)); } catch (e) { reject(e); }
+    });
+  });
 }
 
 // fetchById(meta) -> {path, sidecar} — dedupe: if the exact base file exists, reuse it.
@@ -41,7 +51,7 @@ export async function fetchById(meta, opts = {}) {
     const path = join(outDir, existing);
     return { path, deduped: true, sidecar: join(outDir, existing + '.deckhand.json') };
   }
-  const args = buildArgs({ videoId: meta.videoId, outDir, base, cookiesFile, proxy });
+  const args = buildArgs({ videoId: meta.videoId, sourceUrl: meta.sourceUrl, outDir, base, cookiesFile, proxy });
   await new Promise((resolve, reject) => {
     execFile(BIN, args, { maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
       if (err) return reject(Object.assign(err, { stdout, stderr }));
@@ -54,9 +64,10 @@ export async function fetchById(meta, opts = {}) {
   const path = join(outDir, made);
   const sidecar = path + '.deckhand.json';
   await writeFile(sidecar, JSON.stringify({
-    v: 1, source: 'ytm', videoId: meta.videoId, title: meta.title, artists: meta.artists,
+    v: 1, source: meta.source || 'ytm', trackId: meta.id ?? meta.videoId,
+    videoId: meta.videoId, title: meta.title, artists: meta.artists,
     album: meta.album || '', durMs: meta.dur || 0, img: meta.imgLarge || meta.img || '',
-    deckhandId: deckhandId(meta.videoId), fetchedAt: new Date().toISOString(),
+    deckhandId: deckhandId(seedOf(meta)), fetchedAt: new Date().toISOString(),
   }, null, 2));
   return { path, deduped: false, sidecar };
 }

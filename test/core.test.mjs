@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deckhandId, baseName, parseName, sanitize } from '../core/naming.mjs';
+import { deckhandId, baseName, parseName, sanitize, seedOf } from '../core/naming.mjs';
 import { parseCookies, YtmBridge } from '../core/ytm-bridge.mjs';
 import { RateLimiter } from '../core/ratelimit.mjs';
 import { buildArgs } from '../core/yt-dlp.mjs';
+import { neSearch } from '../core/ne-bridge.mjs';
 
 test('deckhandId deterministic 8 hex', () => {
   const a = deckhandId('dQw4w9WgXcQ');
@@ -84,10 +85,30 @@ test('rate limiter: dedupe coalesces identical inflight keys', async () => {
 
 test('yt-dlp buildArgs: m4a format, restrict names, url, cookies', () => {
   const args = buildArgs({ videoId: 'abc', outDir: 'C:/crate', base: 'A - T [DeckhandId-12345678]', cookiesFile: 'C:/c.txt' });
-  assert.ok(args.includes('bestaudio[ext=m4a]/bestaudio/best'));
+  assert.ok(args.includes('bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best'));
   assert.ok(args.includes('--restrict-filenames'));
   assert.ok(args.join(' ').includes('watch?v=abc'));
   assert.ok(args.includes('--cookies'));
+});
+
+test('yt-dlp buildArgs: sourceUrl override for non-ytm services', () => {
+  const args = buildArgs({ sourceUrl: 'https://soundcloud.com/u/t', outDir: 'C:/crate', base: 'A - T [DeckhandId-12345678]' });
+  assert.ok(args.at(-1) === 'https://soundcloud.com/u/t');
+  assert.ok(!args.join(' ').includes('watch?v='));
+});
+
+test('naming: seed namespaces non-ytm ids; ytm keeps bare videoId', () => {
+  assert.notEqual(deckhandId('sc:123'), deckhandId('123'));
+  assert.equal(seedOf({ seed: 'sc:123', videoId: 'x' }), 'sc:123');
+  assert.equal(seedOf({ videoId: 'abc' }), 'abc');
+});
+
+test('ne: cloudsearch maps to Deckhand meta (network; DECKHAND_LIVE=1)', async () => {
+  if (process.env.DECKHAND_LIVE !== '1') return;
+  const items = await neSearch('faye wong', 5);
+  assert.ok(items.length > 0, 'no results');
+  assert.ok(items[0].sourceUrl.includes('music.163.com/song/'));
+  assert.ok(items[0].seed.startsWith('ne:'));
 });
 
 test('live: YTM search + metadata (network; DECKHAND_LIVE=1)', async () => {

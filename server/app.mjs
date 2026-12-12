@@ -6,13 +6,35 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { YtmBridge } from '../core/ytm-bridge.mjs';
 import { RateLimiter } from '../core/ratelimit.mjs';
-import { fetchById } from '../core/yt-dlp.mjs';
+import { fetchById, ytDlpJson } from '../core/yt-dlp.mjs';
+import { neSearch } from '../core/ne-bridge.mjs';
+
+// SoundCloud search runs through yt-dlp's scsearch2 extractor (zero-maintenance:
+// yt-dlp ships and rotates the client_id; we only parse the JSON).
+async function scSearch(q, limit = 20) {
+  const data = await ytDlpJson(['--flat-playlist', `--playlist-items=1-${limit}`, `scsearch2:${q}`]);
+  return (data.entries || [])
+    .filter(e => e.webpage_url && e.duration > 90) // drop 30s previews / stubs
+    .map(e => ({
+      source: 'sc',
+      id: String(e.id),
+      seed: 'sc:' + e.id,
+      title: e.title,
+      artists: [e.uploader].filter(Boolean),
+      dur: Math.round((e.duration || 0) * 1000),
+      img: e.thumbnail || '',
+      imgLarge: e.thumbnail || '',
+      sourceUrl: e.webpage_url,
+      type: 'track',
+    }));
+}
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PORT = Number(process.env.DECKHAND_PORT || 8790);
 const TOKEN = process.env.DECKHAND_TOKEN || ''; // empty = dev mode (loopback only)
 const CRATE = process.env.DECKHAND_CRATE || join(ROOT, '..', 'crate');
 const COOKIES = process.env.DECKHAND_YTM_COOKIES || '';
+const NE_COOKIES = process.env.DECKHAND_NE_COOKIES || ''; // NetEase needs a login cookie to stream
 
 const limiter = new RateLimiter({ max: 3, minGapMs: 110 });
 const dlLimiter = new RateLimiter({ max: 1, minGapMs: 2000 });
@@ -29,7 +51,8 @@ function enqueueDownload(meta) {
   dlLimiter.run('yt-dlp', async () => {
     job.state = 'downloading';
     try {
-      const r = await fetchById(meta, { outDir: CRATE, cookiesFile: COOKIES || undefined });
+      const cookies = (meta.source === 'ne' && NE_COOKIES) ? NE_COOKIES : (COOKIES || undefined);
+      const r = await fetchById(meta, { outDir: CRATE, cookiesFile: cookies });
       job.path = r.path; job.state = 'done'; ready.push(jobId);
     } catch (e) {
       job.state = 'error'; job.error = String(e.stderr || e.message || e);
@@ -48,14 +71,26 @@ async function handler(req, res) {
 
   if (url.pathname === '/api/search') {
     const q = url.searchParams.get('q') || '';
+    const service = url.searchParams.get('service') || 'ytm';
     if (!q) return send(400, { error: 'q required' });
-    const items = await limiter.run('music.youtube.com', () => ytm.search(q), 'search:' + q);
-    return send(200, { items });
+    if (service === 'ytm') {
+      const items = await limiter.run('music.youtube.com', () => ytm.search(q), 'search:' + q);
+      return send(200, { items });
+    }
+    if (service === 'sc') {
+      const items = await limiter.run('sc', () => scSearch(q), 'scsearch:' + q);
+      return send(200, { items });
+    }
+    if (service === 'ne') {
+      const items = await limiter.run('ne', () => neSearch(q), 'nesearch:' + q);
+      return send(200, { items });
+    }
+    return send(400, { error: 'unknown service ' + service });
   }
 
   if (url.pathname === '/api/download' && req.method === 'POST') {
     const body = await readJson(req);
-    if (!body?.videoId) return send(400, { error: 'videoId required' });
+    if (!body?.videoId && !body?.sourceUrl) return send(400, { error: 'videoId or sourceUrl required' });
     const job = enqueueDownload(body);
     return send(202, { jobId: job.id });
   }
