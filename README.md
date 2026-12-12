@@ -6,8 +6,6 @@ Deckhand can also load the track straight onto deck 1 for you.
 
 Everything runs on your machine. No accounts, no server, nothing uploaded.
 
-![the panel](docs/screenshot.png)
-
 ## How it works
 
 ```
