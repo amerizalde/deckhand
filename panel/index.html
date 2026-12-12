@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deckhand — fetch to deck</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%230b0d10' stroke='%23f5a524' stroke-width='2'/><circle cx='16' cy='16' r='4' fill='%23f5a524'/></svg>">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span>DECK<span class="thin">HAND</span></div>
+  <nav id="tabs">
+    <button class="tab active" data-svc="ytm">YTM</button>
+    <button class="tab" data-svc="sc">SoundCloud</button>
+    <button class="tab" data-svc="ne">NetEase</button>
+  </nav>
+  <div class="hstat"><span id="conn" class="conn">…</span><button id="tokenbtn" class="ghost" title="access token">token</button></div>
+</header>
+
+<main>
+  <div class="searchrow">
+    <input id="q" type="search" placeholder="search tracks…  ( / )" autocomplete="off" spellcheck="false">
+    <button id="go">Search</button>
+  </div>
+  <div id="note" class="note"></div>
+  <ul id="results"></ul>
+  <div id="empty" class="empty">pick a service, search, hit <b>fetch</b> — the track lands in the crate and the Deckhand panel in Mixxx loads it to Deck 1.</div>
+</main>
+
+<footer>
+  <div id="jobs" class="jobs"><span class="jobs-label">jobs</span></div>
+  <div class="crate-line">crate → <span class="mono" id="cratenote">watched by Mixxx · /api/pending → QML panel → Deck 1</span></div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

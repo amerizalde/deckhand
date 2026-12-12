@@ -1,7 +1,7 @@
 // Deckhand sidecar — plain node:http, binds 127.0.0.1. No deps. (plan M1.5/M3.2)
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { YtmBridge } from '../core/ytm-bridge.mjs';
@@ -30,6 +30,8 @@ async function scSearch(q, limit = 20) {
 }
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const PANEL = join(ROOT, 'panel');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const PORT = Number(process.env.DECKHAND_PORT || 8790);
 const TOKEN = process.env.DECKHAND_TOKEN || ''; // empty = dev mode (loopback only)
 const CRATE = process.env.DECKHAND_CRATE || join(ROOT, '..', 'crate');
@@ -61,10 +63,29 @@ function enqueueDownload(meta) {
   return job;
 }
 
+async function serveStatic(pathname, res, send) {
+  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname.replace(/^\/+/, ''));
+  const file = join(PANEL, rel);
+  if (!file.startsWith(PANEL)) return send(403, { error: 'no' });
+  let buf;
+  try { buf = await readFile(file); } catch { return null; }
+  const type = MIME[rel.slice(rel.lastIndexOf('.')).toLowerCase()] || 'application/octet-stream';
+  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+  res.end(buf);
+  return true;
+}
+
 async function handler(req, res) {
   const url = new URL(req.url, 'http://127.0.0.1');
   const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(obj === null || obj === undefined ? '' : JSON.stringify(obj)); };
   if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-deckhand-token,content-type', 'access-control-allow-methods': 'GET,POST,OPTIONS' }); return res.end(); }
+
+  // web panel: static files are open; the token gates the API only
+  if (req.method === 'GET' && !url.pathname.startsWith('/api/') && url.pathname !== '/ping') {
+    if (await serveStatic(url.pathname, res, send) === null) return send(404, { error: 'not found' });
+    return;
+  }
+
   if (TOKEN && req.headers['x-deckhand-token'] !== TOKEN) return send(401, { error: 'bad token' });
 
   if (url.pathname === '/ping') return send(200, { ok: true, name: 'deckhand', version: '0.1.0' });
