@@ -3,14 +3,17 @@
 *A hand for your decks* — the companion selector for DJ software.
 Give DJ software song-fetching: search streaming services, pull the audio, get it onto a **Mixxx** deck.
 
-Deckhand is a **standalone local sidecar** (plain Node, zero runtime dependencies) plus a tiny
-**QML controller-screen panel** that docks inside Mixxx 2.6-beta. It borrows the fetch stack from
-Soranix (MIT, vendored — see `ATTRIBUTION.md`) and talks to Mixxx only over plain files + localhost
-HTTP, so no GPL boundary is ever crossed: **nothing is linked into Mixxx, no Mixxx fork.**
+Deckhand is a **standalone local sidecar** (plain Node, zero runtime dependencies) with a **web
+panel** (`http://127.0.0.1:8790/` — search, fetch, live job chips), plus a tiny **QML
+controller-screen panel** that docks inside Mixxx 2.6-beta and executes deck loads. It borrows the
+fetch stack from Soranix (MIT, vendored — see `ATTRIBUTION.md`) and talks to Mixxx only over plain
+files + localhost HTTP, so no GPL boundary is ever crossed: **nothing is linked into Mixxx, no Mixxx fork.**
 
 ```
+ web panel (browser, same port) + QML screen on Mixxx deck
  search ──►  Deckhand sidecar (node, 127.0.0.1:8790)
              │  YTM bridge (Innertube, SAPISIDHASH)   ← vendored Soranix
+             │  SoundCloud search (yt-dlp scsearch2) · NetEase cloudsearch
              │  yt-dlp (pinned SHA-256, bin/)         → bestaudio m4a
              │  deckhand-id naming + .deckhand.json sidecar metadata
              ▼
