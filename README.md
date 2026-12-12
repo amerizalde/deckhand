@@ -65,6 +65,23 @@ Open <http://127.0.0.1:8790/> and you're looking at the panel.
      3. Restart Mixxx and enable the controller (Preferences → MIDI). A Deckhand screen appears
         on a deck and starts polling.
 
+## Launching Mixxx and Deckhand together
+
+If you want Mixxx's shortcut to bring Deckhand along, point it at
+`scripts/launch-mixxx.vbs` (right-click the Mixxx shortcut → replace target with
+`wscript.exe "...\deckhand\app\scripts\launch-mixxx.vbs"`). It first checks whether the sidecar is
+already up, starts it if not, then starts Mixxx, and keeps the console windows out of the way.
+Tell it where your Mixxx lives via `config.local.json` in the app folder:
+
+```json
+{
+  "mixxx": { "exe": "C:\\Program Files\\Mixxx\\mixxx.exe", "args": [] }
+}
+```
+
+`config.local.json` is also where your download-folder choice is kept. It's gitignored, so
+machine-specific settings never end up in commits.
+
 ## What works, what doesn't
 
 | Service | Search | Fetch | Catch |
@@ -105,7 +122,8 @@ core/       search bridges, naming, rate limiting, yt-dlp driver
 server/     the sidecar (node:http, no framework, also serves the panel)
 panel/      the web UI (plain html/css/js)
 controller/ the Mixxx 2.6-beta QML screen + MIDI mapping
-scripts/    fetch-bin.mjs (yt-dlp pin), e2e.py (end-to-end proof harness)
+scripts/    fetch-bin.mjs (yt-dlp pin), launch.mjs + launch-mixxx.vbs (start Deckhand with Mixxx),
+            e2e.py (end-to-end proof harness)
 test/       unit tests
 bin/        yt-dlp.exe (pinned, gitignored)
 ```
