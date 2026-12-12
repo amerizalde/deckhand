@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MixxxControllerPreset schemaVersion="1" mixxxVersion="2.6.0">
+  <info>
+    <name>Deckhand Panel</name>
+    <author>Deckhand</author>
+    <description>QML screen panel that loads fetched tracks onto decks (M0.2 spike)</description>
+  </info>
+  <midi>
+    <!-- NOTE: <controller id> AND this filename must match the loopMIDI port string
+         (dev port = legacy "DeckFetch"); display name is Deckhand -->
+    <product manufacturer="loopMIDI" product="DeckFetch"/>
+  </midi>
+  <controller id="DeckFetch">
+    <screens>
+      <screen identifier="main" width="900" height="700" targetFps="15" pixelType="RBGA" splashoff="0"/>
+    </screens>
+    <scriptfiles>
+      <file filename="screen.qml"/>
+    </scriptfiles>
+  </controller>
+</MixxxControllerPreset>
