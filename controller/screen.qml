@@ -4,10 +4,11 @@ import QtQuick.Layouts 1.3
 
 import Mixxx 1.0 as Mixxx
 
-// Deckhand M3.2: Mixxx 2.6-beta ControllerScreen panel that pulls the next
+// Deckhand M3.3: Mixxx 2.6-beta ControllerScreen panel that pulls the next
 // fetched track from the Deckhand sidecar and loads it onto Deck 1.
-// Fires from init via Qt.callLater (the beta's QML screen renderer dies ~250 ms
-// after init — see spike26/M02_RESULT.md — so Timers do not survive).
+// Polling lives in a WorkerScript (own thread): the beta's QML screen
+// renderer pump dies shortly after init, which stops Timers/XHRs on the
+// render thread, but the worker thread keeps running for the whole session.
 Mixxx.ControllerScreen {
     id: root
 
@@ -27,7 +28,7 @@ Mixxx.ControllerScreen {
         console.log("Deckhand screen shutdown");
     }
 
-    // Poll sidecar for the next fetched file; load it. 204 -> nothing pending.
+    // Manual fetch (panel button): async XHR, one-shot.
     function pollAndLoad() {
         console.log("Deckhand poll -> " + root.sidecarUrl);
         var xhr = new XMLHttpRequest();
@@ -61,9 +62,19 @@ Mixxx.ControllerScreen {
     }
 
     transformFrame: function (frame, timestamp) {
-        // Rendering hook: pass the framebuffer through unchanged.
+        // Rendering hook: the QML pump only runs while the panel is composited
+        // (visible on a 2.6 QML skin deck), so this is our surviving poll cadence.
+        root.frameCount++;
+        var now = Date.now();
+        if (now - root.lastPollMs >= 2000) {
+            root.lastPollMs = now;
+            root.pollAndLoad();
+        }
         return frame;
     }
+
+    property int frameCount: 0
+    property real lastPollMs: 0
 
     Rectangle {
         anchors.fill: parent

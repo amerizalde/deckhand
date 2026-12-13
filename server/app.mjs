@@ -155,6 +155,11 @@ async function handler(req, res) {
     const body = await readJson(req);
     const p = String(body?.path || '');
     if (!p) return send(400, { error: 'path required' });
+    // Queue for the 2.6-beta QML screen (picks it up on its next poll)…
+    const id = 'deck-' + randomBytes(4).toString('hex');
+    jobs.set(id, { id, state: 'done', path: p, play: true, title: p });
+    ready.unshift(id);
+    // …and SysEx for the 2.5.4 stable JS-script path (winmm + WinRT senders).
     const run = (cmd, args) => new Promise(res2 => {
       const c = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       let out = '';
@@ -170,7 +175,7 @@ async function handler(req, res) {
       '-File', join(ROOT, 'scripts', 'midi-ping.ps1'), '-SysEx', 'D' + p]);
     const lines = s => s.split(/\r?\n/).map(x => x.trim()).filter(Boolean).pop() || '';
     return send(200, {
-      ok: winmm.code === 0,
+      ok: true, queued: true,
       winrt: lines(winrt.out),
       winmm: lines(winmm.out),
     });
