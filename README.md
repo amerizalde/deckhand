@@ -25,9 +25,11 @@ There are three pieces:
    tag so the same track never downloads twice.
 2. **The web panel.** Served by the sidecar at `http://127.0.0.1:8790/`. Tabs for each service, a
    search box, a fetch button per track, and a little job bar at the bottom.
-3. **The Mixxx screen (optional).** For Mixxx 2.6-beta, a small QML controller screen (in
-   `controller/`) polls the sidecar and loads finished tracks onto deck 1. Mixxx 2.5.4 users just
-   drag files out of the crate folder, no Mixxx-side code at all.
+3. **The deck step (optional).** For Mixxx 2.6-beta, a small QML controller screen (in
+   `controller/`) polls the sidecar and loads finished tracks onto deck 1. For Mixxx 2.5.4,
+   a controller script plus a loopMIDI port (free, theloopmidi.com) does the same: the panel's
+   deck button sends a SysEx message holding the file path and the script loads it. Skip the
+   step and you just drag files out of the crate folder, no Mixxx-side code at all.
 
 Nothing is ever linked into Mixxx. It's all plain files and localhost HTTP, so the GPL line stays
 clean and there is no Mixxx fork.
@@ -90,6 +92,13 @@ machine-specific settings never end up in commits.
 | SoundCloud | works | indie and CC tracks work | major-label uploads are DRM-protected; those fail per-track with a clear message |
 | NetEase 网易云音乐 | works, anonymously | needs your music.163.com cookie | NetEase blocks anonymous streaming; set `DECKHAND_NE_COOKIES` with a Netscape-format cookie file |
 
+### Deck buttons and Windows Update
+
+The 2.5.4 deck path sends MIDI through loopMIDI, and Windows 11 23H2 carries a MIDI bug from
+its March 2024 update that drops every outgoing message. Microsoft fixed it in April 2024
+(KB5036892, folded into every cumulative update since). Run Windows Update and the deck button
+lands. If it doesn't, the button tooltip carries the sender's diagnostics.
+
 ## Settings
 
 All optional. Set them as environment variables before `npm start`.
@@ -114,6 +123,7 @@ The panel is just a client of a small JSON API, so you can script it yourself:
 | `GET /api/jobs` | state of every job |
 | `GET /api/config` · `POST /api/config {crate}` | read / set the download directory (saved to `config.local.json`) |
 | `GET /api/pending` | the next finished track for the Mixxx screen (`204` when idle) |
+| `POST /api/deck {path}` | send a finished file to deck 1 (SysEx over loopMIDI) |
 
 ## Layout
 

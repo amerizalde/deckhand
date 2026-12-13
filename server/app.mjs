@@ -1,5 +1,6 @@
 // Deckhand sidecar — plain node:http, binds 127.0.0.1. No deps. (plan M1.5/M3.2)
 import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve as resolvePath } from 'node:path';
@@ -129,7 +130,10 @@ async function handler(req, res) {
       if (!n.ok) return send(400, { error: n.error });
       try { await mkdir(n.dir, { recursive: true }); } catch (e) { return send(400, { error: 'cannot create ' + n.dir + ': ' + (e.message || e) }); }
       crate = n.dir;
-      try { await writeFile(CONFIG_FILE, JSON.stringify({ crate }, null, 2)); } catch { /* not fatal */ }
+      // Merge, don't clobber: config.local.json also carries the mixxx launch path.
+      let savedCfg = {};
+      try { savedCfg = JSON.parse(await readFile(CONFIG_FILE, 'utf8')); } catch { /* fresh file */ }
+      try { await writeFile(CONFIG_FILE, JSON.stringify({ ...savedCfg, crate }, null, 2)); } catch { /* not fatal */ }
       console.log('download directory set to', crate);
       return send(200, { crate });
     }
@@ -145,6 +149,31 @@ async function handler(req, res) {
 
   if (url.pathname === '/api/jobs') {
     return send(200, { jobs: [...jobs.values()].map(j => ({ id: j.id, state: j.state, path: j.path, error: j.error, title: j.meta?.title })) });
+  }
+
+  if (url.pathname === '/api/deck' && req.method === 'POST') {
+    const body = await readJson(req);
+    const p = String(body?.path || '');
+    if (!p) return send(400, { error: 'path required' });
+    const run = (cmd, args) => new Promise(res2 => {
+      const c = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      let out = '';
+      c.stdout.on('data', d => { out += d; });
+      c.on('error', e => res2({ code: -1, out: String(e.message || e) }));
+      c.on('exit', code => res2({ code, out: out.trim() }));
+    });
+    // WinRT sender (MIDI proxy port 'MIDI') + winmm sender (loopMIDI port 'DeckFetch').
+    // On unpatched Windows 11 23H2 both transports are OS-broken (MIDI regression,
+    // fixed by KB5036892); run both and surface the diagnostics.
+    const winrt = await run(join(ROOT, 'bin', 'deckhand-midi', 'DeckhandMidi.exe'), ['MIDI', 'D' + p]);
+    const winmm = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', join(ROOT, 'scripts', 'midi-ping.ps1'), '-SysEx', 'D' + p]);
+    const lines = s => s.split(/\r?\n/).map(x => x.trim()).filter(Boolean).pop() || '';
+    return send(200, {
+      ok: winmm.code === 0,
+      winrt: lines(winrt.out),
+      winmm: lines(winmm.out),
+    });
   }
 
   if (url.pathname === '/api/pending') { // consumed by the Mixxx QML panel

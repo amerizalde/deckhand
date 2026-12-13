@@ -6,3 +6,7 @@ config.local.json
 *.token
 node_modules
 spike*.log
+!bin/deckhand-midi/
+bin/deckhand-midi/*.pdb
+scripts/deckhand-midi/bin/
+scripts/deckhand-midi/obj/

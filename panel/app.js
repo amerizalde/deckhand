@@ -99,7 +99,22 @@ async function pollJobs(onceSoon) {
       if (j.state === 'queued' || j.state === 'downloading') active++;
       const btn = jobBtn.get(j.id);
       if (btn) {
-        if (j.state === 'done') { btn.textContent = '→ deck'; btn.className = 'fetch ok'; }
+        if (j.state === 'done') {
+        btn.textContent = '→ deck'; btn.className = 'fetch ok';
+        btn.onclick = async () => {
+          if (btn.classList.contains('busy')) return;
+          btn.textContent = '…'; btn.classList.add('busy');
+          try {
+            const r = await api('/api/deck', { method: 'POST', body: JSON.stringify({ path: j.path }) });
+            btn.textContent = '✓ sent';
+            btn.title = 'winmm: ' + (r.winmm || '?') + ' | winrt: ' + (r.winrt || '?')
+              + (r.ok ? '' : '\nMIDI transport on this Windows build needs the April-2024 patch (KB5036892) — see README.');
+          } catch (e) {
+            btn.textContent = 'deck ✕'; btn.title = e.message;
+          }
+          btn.classList.remove('busy');
+        };
+      }
         if (j.state === 'error') { btn.textContent = 'DRM/err'; btn.className = 'fetch err'; btn.title = j.error || ''; }
         if (j.state === 'downloading') btn.textContent = 'fetching…';
       }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MixxxControllerPreset schemaVersion="1" mixxxVersion="2.5.0">
+  <info>
+    <name>Deckhand Loader</name>
+    <author>Deckhand</author>
+    <description>loopMIDI wake (SysEx path) -> load fetched track onto deck 1 (Mixxx 2.5 stable)</description>
+  </info>
+  <controller id="DeckFetch">
+    <scriptfiles>
+      <file filename="deckhand-25-script.js" function=""/>
+    </scriptfiles>
+  </controller>
+</MixxxControllerPreset>
