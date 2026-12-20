@@ -7,6 +7,7 @@ import { parseCookies, YtmBridge } from '../core/ytm-bridge.mjs';
 import { RateLimiter } from '../core/ratelimit.mjs';
 import { buildArgs } from '../core/yt-dlp.mjs';
 import { neSearch } from '../core/ne-bridge.mjs';
+import { previewArgs, pickPreview, PREVIEW_FMT, PreviewCache } from '../core/preview.mjs';
 
 test('deckhandId deterministic 8 hex', () => {
   const a = deckhandId('dQw4w9WgXcQ');
@@ -131,4 +132,60 @@ test('normalizeCrate: absolute accepted, relative rejected, blank falls back to 
   assert.equal(rel.ok, false);
   assert.match(rel.error, /absolute/);
   assert.equal(normalizeCrate('', abs).dir, abs);
+});
+
+test('preview: args target sourceUrl, ytm watch url, cookies, progressive m4a-first fmt', () => {
+  const sc = previewArgs({ source: 'sc', sourceUrl: 'https://soundcloud.com/u/t' });
+  assert.ok(sc.join(' ').includes(PREVIEW_FMT));
+  assert.ok(sc.at(-1) === 'https://soundcloud.com/u/t');
+  const yt = previewArgs({ source: 'ytm', videoId: 'abc' }, 'C:/cookies.txt');
+  assert.ok(yt.at(-1) === 'https://music.youtube.com/watch?v=abc');
+  assert.ok(yt.includes('--cookies') && yt.includes('C:/cookies.txt'));
+  assert.ok(yt.includes('--no-playlist'));
+});
+
+test('preview: pickPreview prefers m4a over webm, skips HLS, falls back to mp3, null on empty', () => {
+  const info = { formats: [
+    { url: 'https://x/master.m3u8', protocol: 'm3u8', ext: 'm3u8', acodec: 'opus' },
+    { url: 'https://x/webm', protocol: 'https', ext: 'webm', acodec: 'opus', tbr: 160 },
+    { url: 'https://x/m4a', protocol: 'https', ext: 'm4a', acodec: 'mp4a.40.2', tbr: 129 },
+    { url: 'https://x/m4a-lo', protocol: 'https', ext: 'm4a', acodec: 'mp4a.40.2', tbr: 48 },
+  ] };
+  assert.equal(pickPreview(info).url, 'https://x/m4a'); // best tbr m4a wins
+  assert.equal(pickPreview(info).ct, 'audio/mp4');
+  assert.equal(pickPreview({ formats: [{ url: 'https://x/a.mp3', protocol: 'https', ext: 'mp3', acodec: 'mp3' }] }).ct, 'audio/mpeg');
+  assert.equal(pickPreview({ formats: [] }), null);
+  assert.equal(pickPreview({ formats: [{ url: 'hls', protocol: 'm3u8', ext: 'm3u8' }] }), null);
+  // YTM reality: DASH audio arrives as protocol 'm3u8+https' with a direct single-segment URL.
+  assert.equal(pickPreview({ formats: [
+    { url: 'https://x/dash.m3u8', protocol: 'm3u8', ext: 'm3u8', acodec: 'mp4a.40.2' },
+    { url: 'https://x/dash.mp4?mt=', protocol: 'm3u8+https', ext: 'm4a', acodec: 'mp4a.40.2', tbr: 129 },
+  ] }).url, 'https://x/dash.mp4?mt=');
+  // SoundCloud reality: m4a arrives as a real .m3u8 playlist (labelled m3u8+https) —
+  // must fall through to the direct progressive mp3.
+  assert.equal(pickPreview({ formats: [
+    { url: 'https://hls.soundcloud.com/media/123/mediaaplainer.m3u8?policy=x', protocol: 'm3u8+https', ext: 'm4a', acodec: 'aac', tbr: 128 },
+    { url: 'https://cf-media.sndcdn.com/abc.mp3?policy=y', protocol: 'https', ext: 'mp3', acodec: 'mp3', tbr: 128 },
+  ] }).url, 'https://cf-media.sndcdn.com/abc.mp3?policy=y');
+  assert.equal(pickPreview({ url: 'https://x/direct.mp3', ext: 'mp3' }).url, 'https://x/direct.mp3'); // single-format site
+  // HLS-only track (the SoundCloud reality): hand back the playlist flagged hls:true.
+  const h = pickPreview({ url: 'https://x/playlist.m3u8?sig=a', ext: 'm4a', formats: [
+    { url: 'https://playback.sc.cloud/x/aac_96k/playlist.m3u8?p=1', protocol: 'm3u8_native', ext: 'm4a', acodec: 'aac', tbr: 96 },
+    { url: 'https://playback.sc.cloud/x/aac_160k/playlist.m3u8?p=1', protocol: 'm3u8_native', ext: 'm4a', acodec: 'aac', tbr: 160 },
+  ] });
+  assert.equal(h.hls, true);
+  assert.match(h.url, /aac_160k\/playlist\.m3u8/); // best bitrate
+  assert.equal(pickPreview({ formats: [{ url: 'native.m3u8', protocol: 'm3u8_native' }] }), null); // non-http: nothing playable
+});
+
+test('preview: cache pid roundtrip, TTL expiry, LRU cap', async () => {
+  const c = new PreviewCache({ ttlMs: 20, max: 3 });
+  const pid = c.set({ url: 'https://x/a' });
+  assert.match(pid, /^[0-9a-f]{8}$/);
+  assert.equal(c.get(pid).url, 'https://x/a');
+  c.set({ url: 'b' }); c.set({ url: 'c' }); c.set({ url: 'd' });
+  assert.equal(c.get(pid), null, 'oldest entry evicted by LRU cap');
+  const p2 = c.set({ url: 'e' });
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(c.get(p2), null, 'TTL expired');
 });

@@ -24,7 +24,8 @@ There are three pieces:
    [yt-dlp](https://github.com/yt-dlp/yt-dlp), and names files with a stable `[DeckhandId-xxxxxxxx]`
    tag so the same track never downloads twice.
 2. **The web panel.** Served by the sidecar at `http://127.0.0.1:8790/`. Tabs for each service, a
-   search box, a fetch button per track, and a little job bar at the bottom.
+   search box, a ▶ preview button per track (audition before you fetch), a fetch button, and a
+   little job bar at the bottom.
 3. **The deck step (optional).** For Mixxx 2.6-beta, a small QML controller screen (in
    `controller/`) polls the sidecar and loads finished tracks onto deck 1. For Mixxx 2.5.4,
    a controller script plus a loopMIDI port (free, theloopmidi.com) does the same: the panel's
@@ -86,11 +87,15 @@ machine-specific settings never end up in commits.
 
 ## What works, what doesn't
 
-| Service | Search | Fetch | Catch |
-|---|---|---|---|
-| YouTube Music | works | works, verified end to end | a YouTube Premium cookie file unlocks member-quality audio (`DECKHAND_YTM_COOKIES`) |
-| SoundCloud | works | indie and CC tracks work | major-label uploads are DRM-protected; those fail per-track with a clear message |
-| NetEase 网易云音乐 | works, anonymously | needs your music.163.com cookie | NetEase blocks anonymous streaming; set `DECKHAND_NE_COOKIES` with a Netscape-format cookie file |
+| Service | Search | Preview ▶ | Fetch | Catch |
+|---|---|---|---|---|
+| YouTube Music | works | works (proxied m4a) | works, verified end to end | a YouTube Premium cookie file unlocks member-quality audio (`DECKHAND_YTM_COOKIES`) |
+| SoundCloud | works | works (HLS playlist played by bundled hls.js) | indie and CC tracks work | major-label uploads are DRM-protected; those fail per-track with a clear message |
+| NetEase 网易云音乐 | works, anonymously | works for free tracks | needs your music.163.com cookie | NetEase blocks anonymous streaming; set `DECKHAND_NE_COOKIES` with a Netscape-format cookie file |
+
+Previews never write files and never download the full track: the sidecar resolves one
+stream URL through yt-dlp, caches it for ten minutes, and streams it to the browser on
+demand (byte-range aware, so nothing is fetched beyond what the playhead consumes).
 
 ### Deck buttons and Windows Update
 
@@ -119,6 +124,8 @@ The panel is just a client of a small JSON API, so you can script it yourself:
 |---|---|
 | `GET /ping` | am I alive |
 | `GET /api/search?service=ytm\|sc\|ne&q=...` | search results |
+| `GET /api/preview?source=..&videoId=..\|sourceUrl=..` | resolve a preview stream: `{pid}` (proxied) or `{hls:true,url}` (playlist) |
+| `GET /api/preview/stream?pid=..` | the audio bytes, Range-aware; pair with `Range:` for seeking |
 | `POST /api/download` | queue a track: post back the search result JSON, returns `{jobId}` |
 | `GET /api/jobs` | state of every job |
 | `GET /api/config` · `POST /api/config {crate}` | read / set the download directory (saved to `config.local.json`) |
@@ -128,9 +135,9 @@ The panel is just a client of a small JSON API, so you can script it yourself:
 ## Layout
 
 ```
-core/       search bridges, naming, rate limiting, yt-dlp driver
+core/       search bridges, preview resolve, naming, rate limiting, yt-dlp driver
 server/     the sidecar (node:http, no framework, also serves the panel)
-panel/      the web UI (plain html/css/js)
+panel/      the web UI (plain html/css/js; hls.min.js vendored, MIT)
 controller/ the Mixxx 2.6-beta QML screen + MIDI mapping
 scripts/    fetch-bin.mjs (yt-dlp pin), launch.mjs + launch-mixxx.vbs (start Deckhand with Mixxx),
             e2e.py (end-to-end proof harness)

@@ -46,6 +46,73 @@ async function search() {
   }
 }
 
+// ---- audio preview: one shared <audio>, ▶ per row toggles it ----
+// Two paths: progressive streams are proxied by the sidecar (pid); HLS-only
+// tracks (SoundCloud today) play the CDN playlist directly via vendored hls.js.
+const player = new Audio();
+let playingBtn = null;
+let hlsInst = null;
+function resetPrevBtn() {
+  if (playingBtn) { playingBtn.textContent = '▶'; playingBtn.className = 'prev'; playingBtn = null; }
+}
+function stopPreview() {
+  if (hlsInst) { hlsInst.destroy(); hlsInst = null; }
+  player.pause(); player.removeAttribute('src'); player.load();
+  resetPrevBtn();
+}
+player.addEventListener('ended', stopPreview);
+player.addEventListener('pause', () => { if (!player.src) resetPrevBtn(); });
+player.addEventListener('error', () => { if (playingBtn) { playingBtn.textContent = '✕'; playingBtn.title = 'playback error'; } });
+
+async function previewTrack(it, btn) {
+  if (btn === playingBtn) { stopPreview(); return; }
+  stopPreview();
+  // Gesture unlock: play a silent WAV muted, synchronously, inside the click
+  // handler. Chrome exempts media elements that have played on a user gesture,
+  // so the async audible play() below (after a 1-8s server resolve) never
+  // trips the autoplay policy.
+  try {
+    player.muted = true;
+    player.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==';
+    player.play().catch(() => {});
+  } catch { /* not fatal */ }
+  const old = btn.textContent;
+  btn.textContent = '…'; btn.className = 'prev busy'; btn.title = 'resolving stream…';
+  const qs = new URLSearchParams();
+  qs.set('source', it.source || svc);
+  if (it.videoId) qs.set('videoId', it.videoId);
+  if (it.sourceUrl) qs.set('sourceUrl', it.sourceUrl);
+  try {
+    const p = await api('/api/preview?' + qs.toString());
+    if (p.hls) {
+      if (window.Hls && Hls.isSupported()) {
+        hlsInst = new Hls({ maxBufferLength: 30 });
+        hlsInst.on(Hls.Events.ERROR, (ev, data) => {
+          if (!data.fatal) return;
+          btn.textContent = '✕'; btn.className = 'prev err'; btn.title = 'HLS: ' + (data.details || data.type);
+          stopPreview();
+        });
+        hlsInst.loadSource(p.url);
+        hlsInst.attachMedia(player);
+      } else if (player.canPlayType('application/vnd.apple.mpegurl')) {
+        player.src = p.url; // Safari: native HLS
+      } else {
+        throw new Error('this browser cannot play HLS previews');
+      }
+    } else {
+      player.src = '/api/preview/stream?pid=' + p.pid + (token ? '&t=' + encodeURIComponent(token) : '');
+    }
+    player.muted = false;
+    await player.play();
+    playingBtn = btn;
+    btn.textContent = '■'; btn.className = 'prev on';
+    btn.title = 'playing preview · press to stop';
+  } catch (e) {
+    btn.textContent = '✕'; btn.className = 'prev err'; btn.title = e.message;
+    setTimeout(() => { if (!btn.classList.contains('on')) { btn.textContent = old; btn.className = 'prev'; } }, 1800);
+  }
+}
+
 function rowFor(it) {
   const li = document.createElement('li');
   li.className = 'row';
@@ -54,12 +121,14 @@ function rowFor(it) {
     : '<div class="ph">♪</div>';
   li.innerHTML = `${img}
     <div class="tt"><div class="t">${esc(it.title)}</div><div class="a">${esc(artistsOf(it))}${it.album ? ' · ' + esc(it.album) : ''}</div></div>
-    <div class="meta"><span class="dur mono">${fmtDur(it.dur)}</span><span class="svc">${esc((it.source || svc).toUpperCase())}</span></div>`;
+    <div class="meta"><button class="prev" title="preview audio">▶</button><span class="dur mono">${fmtDur(it.dur)}</span><span class="svc">${esc((it.source || svc).toUpperCase())}</span></div>`;
   const btn = document.createElement('button');
   btn.className = 'fetch';
   btn.textContent = 'fetch';
   btn.onclick = () => fetchTrack(it, btn);
   li.querySelector('.meta').appendChild(btn);
+  const prev = li.querySelector('.prev');
+  prev.onclick = () => previewTrack(it, prev);
   return li;
 }
 

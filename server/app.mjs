@@ -2,14 +2,16 @@
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { YtmBridge } from '../core/ytm-bridge.mjs';
+import { YtmBridge, parseCookies } from '../core/ytm-bridge.mjs';
 import { RateLimiter } from '../core/ratelimit.mjs';
 import { fetchById, ytDlpJson } from '../core/yt-dlp.mjs';
 import { neSearch } from '../core/ne-bridge.mjs';
 import { normalizeCrate } from '../core/config.mjs';
+import { previewArgs, pickPreview, PreviewCache } from '../core/preview.mjs';
 
 // SoundCloud search runs through yt-dlp's scsearch2 extractor (zero-maintenance:
 // yt-dlp ships and rotates the client_id; we only parse the JSON).
@@ -53,6 +55,9 @@ const NE_COOKIES = process.env.DECKHAND_NE_COOKIES || ''; // NetEase needs a log
 
 const limiter = new RateLimiter({ max: 3, minGapMs: 110 });
 const dlLimiter = new RateLimiter({ max: 1, minGapMs: 2000 });
+const prevLimiter = new RateLimiter({ max: 2, minGapMs: 300 });
+const previews = new PreviewCache();
+const STREAM_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36';
 const ytm = COOKIES ? await YtmBridge.fromCookieFile(COOKIES) : new YtmBridge();
 
 const jobs = new Map();       // jobId -> {state, meta, path, error}
@@ -99,7 +104,7 @@ async function handler(req, res) {
     return;
   }
 
-  if (TOKEN && req.headers['x-deckhand-token'] !== TOKEN) return send(401, { error: 'bad token' });
+  if (TOKEN && req.headers['x-deckhand-token'] !== TOKEN && url.searchParams.get('t') !== TOKEN) return send(401, { error: 'bad token' });
 
   if (url.pathname === '/ping') return send(200, { ok: true, name: 'deckhand', version: '0.1.0' });
 
@@ -120,6 +125,70 @@ async function handler(req, res) {
       return send(200, { items });
     }
     return send(400, { error: 'unknown service ' + service });
+  }
+
+  // ---- audio preview: resolve one stream per press, proxy bytes through us ----
+  if (url.pathname === '/api/preview') {
+    const meta = {
+      source: url.searchParams.get('source') || 'ytm',
+      videoId: url.searchParams.get('videoId') || '',
+      sourceUrl: url.searchParams.get('sourceUrl') || '',
+    };
+    if (!meta.videoId && !meta.sourceUrl) return send(400, { error: 'videoId or sourceUrl required' });
+    const cookies = (meta.source === 'ne' && NE_COOKIES) ? NE_COOKIES : (COOKIES || undefined);
+    let info;
+    try {
+      info = await prevLimiter.run('preview', () => ytDlpJson(previewArgs(meta, cookies)));
+    } catch (e) {
+      return send(502, { error: 'preview extract failed: ' + String(e.stderr || e.message || e).split('\n').filter(Boolean).pop() });
+    }
+    const pick = pickPreview(info);
+    if (!pick) return send(502, { error: 'no playable preview stream (DRM/VIP-gated track?)' });
+    if (pick.hls) {
+      // HLS-only track (SoundCloud today): CDN sends CORS *, so the panel plays
+      // the playlist URL directly with hls.js — no byte proxying needed.
+      return send(200, { pid: null, url: pick.url, hls: true, title: info.title || '', ct: pick.ct });
+    }
+    let cookieHeader = '';
+    if (cookies) {
+      try { cookieHeader = Object.entries(parseCookies(await readFile(cookies, 'utf8'))).map(([k, v]) => `${k}=${v}`).join('; '); } catch { /* cookie file unreadable: stream anonymously */ }
+    }
+    const pid = previews.set({ ...pick, cookieHeader });
+    return send(200, { pid, title: info.title || '', ct: pick.ct, ext: pick.ext, size: pick.size });
+  }
+
+  if (url.pathname === '/api/preview/stream') {
+    const e = previews.get(url.searchParams.get('pid') || '');
+    if (!e) return send(404, { error: 'preview expired — press play again' });
+    const headers = { 'user-agent': STREAM_UA };
+    if (e.cookieHeader) headers.cookie = e.cookieHeader;
+    if (/163\.com|126\.net|163yun/.test(new URL(e.url).hostname)) headers.referer = 'https://music.163.com/';
+    if (req.headers.range) {
+      // Google signs stream URLs with a per-request range cap: Chrome's media
+      // pipeline asks for a 5MB window and googlevideo answers 403. Forward a
+      // capped window instead — a 206 narrowed inside the client's requested
+      // range is spec-valid, and the media stack fetches further windows as
+      // it consumes (seeking keeps working).
+      const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+      const CAP = 1024 * 1024;
+      if (m && (m[1] || m[2]) !== undefined) {
+        const start = m[1] ? parseInt(m[1], 10) : 0;
+        if (!m[2] || parseInt(m[2], 10) - start >= CAP) headers.range = `bytes=${start}-${start + CAP - 1}`;
+        else headers.range = req.headers.range;
+      } else headers.range = req.headers.range;
+    }
+    let up;
+    try { up = await fetch(e.url, { headers }); } catch (err) { return send(502, { error: 'preview fetch failed: ' + (err.message || err) }); }
+    const hdr = { 'content-type': e.ct, 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'access-control-allow-origin': '*' };
+    for (const k of ['content-range', 'content-length']) { const v = up.headers.get(k); if (v) hdr[k] = v; }
+    res.writeHead(up.status, hdr);
+    if (up.body) {
+      const src = Readable.fromWeb(up.body);
+      src.on('error', () => res.destroy());
+      res.on('close', () => src.destroy()); // panel pressed stop: cancel upstream
+      src.pipe(res);
+    } else res.end();
+    return;
   }
 
   if (url.pathname === '/api/config') {
