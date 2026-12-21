@@ -184,6 +184,10 @@ def load_audio(path: str, sr: int = 22050):
 def detect(path: str, max_cues: int = 8):
     y, sr = load_audio(path, 22050)
     dur = len(y) / sr
+    if dur < 12.0:
+        # Scratch samples / vocal blips: structure markers are meaningless,
+        # and _segment's 3 s smoothing windows overflow on tiny clips.
+        return dict(duration_ms=int(dur * 1000), tempo=0.0, cues=[])
     nrg, hop = _rms_norm(y, sr)
     cent, on = _features(y, sr, hop)
     tempo, beats = librosa.beat.beat_track(y=y, sr=sr, start_bpm=128, trim=False)
