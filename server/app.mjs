@@ -11,6 +11,7 @@ import { RateLimiter } from '../core/ratelimit.mjs';
 import { fetchById, ytDlpJson } from '../core/yt-dlp.mjs';
 import { neSearch } from '../core/ne-bridge.mjs';
 import { normalizeCrate } from '../core/config.mjs';
+import { makeCueApplier } from '../core/cues.mjs';
 import { previewArgs, pickPreview, PreviewCache } from '../core/preview.mjs';
 
 // SoundCloud search runs through yt-dlp's scsearch2 extractor (zero-maintenance:
@@ -43,13 +44,15 @@ const TOKEN = process.env.DECKHAND_TOKEN || ''; // empty = dev mode (loopback on
 const CONFIG_FILE = join(ROOT, 'config.local.json');
 const DEFAULT_CRATE = join(ROOT, '..', 'crate');
 let crate = resolvePath(process.env.DECKHAND_CRATE || DEFAULT_CRATE);
+let savedCfg = {};
 try {
-  const saved = JSON.parse(await readFile(CONFIG_FILE, 'utf8'));
-  if (!process.env.DECKHAND_CRATE && saved.crate) {
-    const n = normalizeCrate(saved.crate, DEFAULT_CRATE);
+  savedCfg = JSON.parse(await readFile(CONFIG_FILE, 'utf8'));
+  if (!process.env.DECKHAND_CRATE && savedCfg.crate) {
+    const n = normalizeCrate(savedCfg.crate, DEFAULT_CRATE);
     if (n.ok) crate = n.dir;
   }
 } catch { /* no config file yet */ }
+const cueApplier = makeCueApplier(ROOT, savedCfg); // autoCues:false / cuesPython:"py3.12" to tune
 const COOKIES = process.env.DECKHAND_YTM_COOKIES || '';
 const NE_COOKIES = process.env.DECKHAND_NE_COOKIES || ''; // NetEase needs a login cookie to stream
 
@@ -73,6 +76,15 @@ function enqueueDownload(meta) {
     try {
       const cookies = (meta.source === 'ne' && NE_COOKIES) ? NE_COOKIES : (COOKIES || undefined);
       const r = await fetchById(meta, { outDir: crate, cookiesFile: cookies });
+      // Auto-cue pass: embed Serato Markers2 hot cues BEFORE the file is
+      // announced, so Mixxx's first scan/parse imports them as hot cues.
+      if (r.path && cueApplier.enabled()) {
+        job.state = 'analyzing';
+        try {
+          const cued = await cueApplier.apply(r.path);
+          job.cues = cued?.embedded ?? 0;
+        } catch (e) { job.cues = 0; job.cueError = String(e.message || e); }
+      }
       job.path = r.path; job.state = 'done'; ready.push(jobId);
     } catch (e) {
       job.state = 'error'; job.error = String(e.stderr || e.message || e);
@@ -217,7 +229,20 @@ async function handler(req, res) {
   }
 
   if (url.pathname === '/api/jobs') {
-    return send(200, { jobs: [...jobs.values()].map(j => ({ id: j.id, state: j.state, path: j.path, error: j.error, title: j.meta?.title })) });
+    return send(200, { jobs: [...jobs.values()].map(j => ({ id: j.id, state: j.state, path: j.path, error: j.error, cues: j.cues, cueError: j.cueError, title: j.meta?.title })) });
+  }
+
+  // Re-run the auto-cue pass on an existing crate file (path must be inside
+  // the crate). Overwrites previous Markers2; Mixxx re-imports on next rescan.
+  if (url.pathname === '/api/cues' && req.method === 'POST') {
+    const body = await readJson(req);
+    const norm = p => { const r = resolvePath(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
+    const p = resolvePath(String(body?.path || ''));
+    if (!norm(p).startsWith(norm(crate))) return send(400, { error: 'path must be inside the crate' });
+    try {
+      const r = await cueApplier.apply(p);
+      return send(200, r ?? { skipped: true, reason: 'autoCues off or unsupported format' });
+    } catch (e) { return send(502, { error: String(e.message || e) }); }
   }
 
   if (url.pathname === '/api/deck' && req.method === 'POST') {

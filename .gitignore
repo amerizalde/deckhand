@@ -10,3 +10,6 @@ spike*.log
 bin/deckhand-midi/*.pdb
 scripts/deckhand-midi/bin/
 scripts/deckhand-midi/obj/
+tools/cues/.venv/
+tools/cues/testfiles/
+tools/cues/__pycache__/

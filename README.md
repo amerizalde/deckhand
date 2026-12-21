@@ -153,3 +153,28 @@ limitation gets fixed upstream, more of the UI can move onto the deck.
 
 The YouTube Music search stack is a vendored MIT port from Soranix (see `ATTRIBUTION.md`).
 Deckhand is MIT licensed and is not affiliated with, endorsed by, or a derivative work of Mixxx.
+
+## Auto-cue (Serato Markers2)
+
+Every download is analyzed by the bundled librosa pipeline in `tools/cues/` and gets labeled
+hot cues (Intro / Verse / Build / Riser / Drop / Break / Chorus / Outro, max 8) embedded as
+Serato Markers2 **before** the file is announced — so Mixxx imports them as colored, named
+hot cues on first scan. Labels are advisory structure estimates, not guarantees.
+
+```bash
+# preview detections without writing anything
+python tools/cues/apply_cues.py "path/to/track.mp3" --dry-run --json
+
+# re-run detection on an existing crate file (overwrites previous markers)
+curl -X POST http://127.0.0.1:8790/api/cues \
+  -H "content-type: application/json" \
+  -d '{"path":"S:/Music/Artist - Title [DeckhandId-abcd1234].mp3"}'
+```
+
+`config.local.json` knobs: `"autoCues": false` disables the pass, `"cuesPython"` overrides the
+interpreter. Setting up the venv:
+
+```bash
+uv venv tools/cues/.venv
+uv pip install --python tools/cues/.venv "librosa==0.10.2" mutagen soundfile scipy
+python tools/cues/selftest.py   # must print ALL SELF-TESTS PASSED
