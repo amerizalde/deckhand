@@ -243,3 +243,35 @@ $('#note').innerHTML = '<span class="warn">' + esc(NOTES.ytm) + '</span>';
 ping(); setInterval(ping, 10000);
 loadConfig();
 pollJobs();
+
+// ---- cue scan ----
+// One crate-wide pass embeds structure hotcues into untagged tracks; tracks
+// that already carry Serato markers (ours or from Serato DJ) are skipped.
+const cueBtn = $('#cuescan'), cueHint = $('#cuehint');
+let cuePolling = false;
+function cueRender(s) {
+  const c = s.counts || {};
+  const bits = [];
+  if (c.embedded) bits.push(c.embedded + ' cued');
+  if (c.skipped_tagged) bits.push(c.skipped_tagged + ' had markers');
+  if (c.errors) bits.push(c.errors + ' errors');
+  const last = (s.lastFile || '').split(/[\\/]/).pop() || '';
+  cueHint.textContent = (s.running ? 'cue-scan running: ' : 'cue-scan: ') + (bits.join(' · ') || 'idle') + (last ? ' — ' + last : '');
+  cueBtn.disabled = !!s.running;
+}
+async function cuePoll() {
+  if (cuePolling) return;
+  cuePolling = true;
+  try {
+    const s = await api('/api/cues/scan');
+    cueRender(s);
+    if (s.running) setTimeout(cuePoll, 5000);
+  } catch (e) { /* sidecar offline; ping() reports it */ }
+  cuePolling = false;
+}
+cueBtn.onclick = async () => {
+  cueBtn.disabled = true;
+  try { await api('/api/cues/scan', { method: 'POST', body: '{}' }); cueHint.textContent = 'cue-scan starting…'; cuePoll(); }
+  catch (e) { cueHint.textContent = 'cue-scan: ' + e.message; cueBtn.disabled = false; }
+};
+api('/api/cues/scan').then(cueRender).catch(() => {});

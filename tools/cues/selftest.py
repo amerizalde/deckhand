@@ -65,8 +65,10 @@ atom = mp4.tags["----:com.serato.dj:markersv2"][0]
 assert int(atom.dataformat) == 1, "mp4 atom must be TEXT (dataformat=1): TagLib returns empty strings for implicit-binary freeforms"
 import base64
 decoded = base64.b64decode(bytes(atom).replace(b"\n", b""))
-assert decoded.startswith(b"application/octet-stream\x00\x00Serato Markers2"), decoded[:40]
-inner_mp4 = decoded[len("application/octet-stream\x00\x00Serato Markers2"):]
+# Mixxx (markers2.cpp) requires the decoded payload to start with the
+# prefix plus its NUL terminator: 42 bytes, then 0x01 0x01, then b64(inner).
+assert decoded.startswith(b"application/octet-stream\x00\x00Serato Markers2\x00"), decoded[:44]
+inner_mp4 = decoded[42:]
 assert inner_mp4.startswith(b"\x01\x01")
 back_mp4 = decode_inner(__import__("serato_markers2")._qt_unb64(inner_mp4[2:].rstrip(b"\x00")))
 cues = [c for c in back_mp4 if isinstance(c, Cue)]

@@ -33,6 +33,10 @@ MP4_ATOM = "----:com.serato.dj:markersv2"
 OGG_KEY = "SERATO_MARKERS2"
 FLAC_KEY = "SERATO_MARKERS_V2"
 PREFIX = b"application/octet-stream\x00\x00Serato Markers2"
+# Mixxx's MP4 import (markers2.cpp parseBase64Encoded) checks that the
+# base64-decoded payload starts with the prefix *including* its NUL
+# terminator (kSeratoMarkers2Base64EncodedPrefix uses sizeof() = 42 bytes).
+PREFIX_NUL = PREFIX + b"\x00"
 MIN_ALLOC = 470
 
 
@@ -184,7 +188,7 @@ def encode_mp3_value(entries) -> bytes:
 
 
 def encode_mp4_value(entries) -> bytes:
-    outer = (PREFIX + b"\x01\x01"
+    outer = (PREFIX_NUL + b"\x01\x01"
              + _qt_b64(encode_inner(entries), chop_padding=True))
     return _qt_b64(outer.ljust(MIN_ALLOC, b"\x00"), chop_padding=False)
 
@@ -192,6 +196,36 @@ def encode_mp4_value(entries) -> bytes:
 def encode_ogg_value(entries) -> bytes:
     return _qt_b64(encode_inner(entries), chop_padding=True)
 
+
+def has_cues(path: str) -> bool:
+    """True when the file already carries a Serato Markers2 tag (ours from a
+    Deckhand download, or the user's own markers from Serato DJ — batch scans
+    must not clobber either). On any read error we report True so a locked or
+    half-written file is skipped, never overwritten."""
+    ext = path.rsplit(".", 1)[-1].lower()
+    try:
+        if ext == "mp3":
+            from mutagen.id3 import ID3, ID3NoHeaderError
+            try:
+                tags = ID3(path)
+            except ID3NoHeaderError:
+                return False
+            return any(getattr(g, "desc", "") == MP3_DESC
+                       for g in tags.getall("GEOB"))
+        if ext in ("m4a", "m4b", "mp4"):
+            from mutagen.mp4 import MP4
+            tags = MP4(path)
+            return any(a.endswith(":markersv2") and a.startswith("----:com.serato.dj")
+                       for a in tags.tags.keys())
+        if ext == "ogg":
+            from mutagen.oggvorbis import OggVorbis
+            return OGG_KEY in OggVorbis(path)
+        if ext == "flac":
+            from mutagen.flac import FLAC
+            return FLAC_KEY in FLAC(path)
+        return False  # unsupported extension: nothing to check
+    except Exception:
+        return True
 
 # ---------------------------------------------------------------- writers
 

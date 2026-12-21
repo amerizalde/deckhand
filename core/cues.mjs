@@ -4,8 +4,9 @@
 // ever scans it — Mixxx imports them as labeled, colored hot cues 1-8.
 // All failures are non-fatal: the file ships without cues.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, openSync, readFileSync, writeSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const EXTENSIONS = new Set(['.mp3', '.m4a', '.mp4', '.ogg', '.flac']);
 
@@ -35,8 +36,45 @@ export function makeCueApplier(ROOT, cfg = {}) {
     });
   }
 
+  // Batch scan state: one crate-wide pass at a time; NDJSON progress log.
+  const SCAN_LOG = join(tmpdir(), 'deckhand-cue-scan.ndjson');
+  let scanChild = null;
+
   return {
     enabled() { return cfg.autoCues !== false && !!python && existsSync(script); },
+    // Start a crate-wide scan (embeds cues into untagged files). Returns
+    // {started:true} or throws if a scan is already running / tooling absent.
+    startScan(dir, opts = {}) {
+      if (scanChild) throw new Error('a cue scan is already running');
+      if (!python || !existsSync(script)) throw new Error('cue tooling not installed');
+      const fd = openSync(SCAN_LOG, 'w');
+      const args = [script, dir, '--scan'];
+      if (opts.includeTagged) args.push('--include-tagged');
+      if (opts.limit) args.push('--limit', String(opts.limit));
+      const child = spawn(python, args, { windowsHide: true, stdio: ['ignore', fd, 'ignore'] });
+      child.on('exit', () => { closeSync(fd); scanChild = null; });
+      scanChild = child;
+      return { started: true, dir };
+    },
+    // Progress: counts from the NDJSON log + running flag.
+    scanStatus() {
+      let text = '';
+      try { text = readFileSync(SCAN_LOG, 'utf8'); } catch { /* not started yet */ }
+      const lines = text.split('\n').filter(l => l.startsWith('{'));
+      let summary = null;
+      const counts = { scanned: 0, embedded: 0, skipped_tagged: 0, errors: 0 };
+      let lastFile = null;
+      for (const l of lines) {
+        let o; try { o = JSON.parse(l); } catch { continue; }
+        if (o.summary) { summary = o.summary; lastFile = o.file ?? lastFile; continue; }
+        counts.scanned++;
+        if (o.status === 'embedded') counts.embedded++;
+        else if (o.status === 'skipped_tagged') counts.skipped_tagged++;
+        else if (o.status === 'error') counts.errors++;
+        lastFile = o.file ?? lastFile;
+      }
+      return { running: !!scanChild, lastFile, counts, summary };
+    },
     // Resolve-then-embed. Returns the cue list, or null when skipped.
     async apply(path) {
       if (!this.enabled()) return null;

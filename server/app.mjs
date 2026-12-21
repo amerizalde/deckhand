@@ -245,6 +245,29 @@ async function handler(req, res) {
     } catch (e) { return send(502, { error: String(e.message || e) }); }
   }
 
+  if (url.pathname === '/api/cues/scan' && req.method === 'POST') {
+    // Kick off a crate-wide pass: embeds cues into every untagged track.
+    let body = {};
+    try { body = await readJson(req); }
+    catch (e) { return send(400, { error: 'bad JSON body: ' + String(e.message || e) }); }
+    let dir = crate;
+    if (body?.dir) {
+      const norm = p => { const r = resolvePath(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
+      dir = resolvePath(String(body.dir));
+      if (!norm(dir).startsWith(norm(crate))) return send(400, { error: 'dir must be inside the crate' });
+    }
+    try {
+      const r = cueApplier.startScan(dir, {
+        includeTagged: !!body?.includeTagged,
+        limit: body?.limit ? Number(body.limit) : 0,
+      });
+      return send(200, r);
+    } catch (e) { return send(409, { error: String(e.message || e) }); }
+  }
+  if (url.pathname === '/api/cues/scan' && req.method === 'GET') {
+    return send(200, cueApplier.scanStatus());
+  }
+
   if (url.pathname === '/api/deck' && req.method === 'POST') {
     const body = await readJson(req);
     const p = String(body?.path || '');

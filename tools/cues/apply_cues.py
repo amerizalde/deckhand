@@ -36,12 +36,59 @@ def mp3_display_offset_ms(path: str) -> int:
     return 0
 
 
+def scan(dir_path: str, max_cues: int, include_tagged: bool, limit: int):
+    """Batch pass: embed cues into every untagged audio file under dir_path.
+    Prints one NDJSON line per file, then a summary line. Existing Markers2
+    (Deckhand's own or the user's Serato markers) are never clobbered."""
+    from detect import detect
+    from serato_markers2 import Cue, has_cues, write_cues
+    exts = (".mp3", ".m4a", ".m4b", ".mp4", ".ogg", ".flac")
+    counts = dict(scanned=0, embedded=0, skipped_tagged=0, errors=0)
+    for root, _dirs, files in os.walk(dir_path):
+        for name in sorted(files):
+            if not name.lower().endswith(exts):
+                continue
+            path = os.path.join(root, name)
+            counts["scanned"] += 1
+            if has_cues(path):
+                counts["skipped_tagged"] += 1
+                if not include_tagged:
+                    print(json.dumps(dict(file=path, status="skipped_tagged")), flush=True)
+                    continue
+            try:
+                res = detect(path, max_cues=max_cues)
+                offset = mp3_display_offset_ms(path)
+                entries = [Cue(c["index"], c["ms"] - offset, c["label"], c["color"])
+                           for c in res["cues"]]
+                n = write_cues(path, entries)
+                counts["embedded"] += 1
+                print(json.dumps(dict(file=path, status="embedded", cues=n)), flush=True)
+            except Exception as e:
+                counts["errors"] += 1
+                print(json.dumps(dict(file=path, status="error",
+                                      error=str(e)[:200])), flush=True)
+            if limit and counts["scanned"] >= limit:
+                print(json.dumps(dict(summary=counts, stopped="limit")), flush=True)
+                return
+    print(json.dumps(dict(summary=counts)), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("file")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--max-cues", type=int, default=8)
+    ap.add_argument("--scan", action="store_true",
+                    help="treat FILE as a directory and process every untagged audio file")
+    ap.add_argument("--include-tagged", action="store_true",
+                    help="with --scan: also re-analyze files that already have Markers2")
+    ap.add_argument("--limit", type=int, default=0,
+                    help="with --scan: stop after N files scanned (testing)")
     args = ap.parse_args()
+
+    if args.scan:
+        scan(args.file, args.max_cues, args.include_tagged, args.limit)
+        return
 
     from detect import detect
     res = detect(args.file, max_cues=args.max_cues)
