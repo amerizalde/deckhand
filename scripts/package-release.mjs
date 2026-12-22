@@ -22,7 +22,7 @@ const powershell = (cmd) =>
 await rm(DIST, { recursive: true, force: true });
 await mkdir(join(APPDIR, 'scripts'), { recursive: true });
 await mkdir(join(APPDIR, 'bin'), { recursive: true });
-for (const dir of ['server', 'core', 'panel']) {
+for (const dir of ['server', 'core', 'panel', 'brand']) {
   await cp(join(ROOT, dir), join(APPDIR, dir), { recursive: true });
 }
 for (const f of ['scripts/portable-start.mjs', 'package.json', 'README.md', 'LICENSE']) {
@@ -65,7 +65,7 @@ sh.Run """" & root & "\\runtime\\node.exe"" scripts\\portable-start.mjs", 0, Fal
 
 await writeFile(join(APP, 'Add to Startup.cmd'), `@echo off
 rem Adds "Start Deckhand" to your Windows Startup folder (logon autostart).
-powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $l=$ws.CreateShortcut((Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Deckhand.lnk')); $l.TargetPath='C:\\Windows\\System32\\wscript.exe'; $l.Arguments='"%~dp0Start Deckhand.vbs"'; $l.WorkingDirectory='%~dp0'; $l.Save()"
+powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $l=$ws.CreateShortcut((Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Deckhand.lnk')); $l.TargetPath='C:\\Windows\\System32\\wscript.exe'; $l.Arguments='"%~dp0Start Deckhand.vbs"'; $l.WorkingDirectory='%~dp0'; $l.IconLocation='%~dp0app\\brand\\deckhand.ico,0'; $l.Save()"
 echo Deckhand will start automatically at logon.
 pause
 `);
