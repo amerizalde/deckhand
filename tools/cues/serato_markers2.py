@@ -147,36 +147,46 @@ def _entry_name(e) -> bytes:
 
 
 def decode_inner(data: bytes) -> list:
-    """Mirror of SeratoMarkers2::parseCommon for round-trip checks."""
+    """Mirror of SeratoMarkers2::parseCommon for round-trip checks.
+
+    Tolerant by design: real-world Markers2 written by Serato DJ carries
+    entries we don't model (BPMLOCK, RBRUSH, ...) and occasional quirks at
+    the tail. We parse entry by entry and stop at the first structural
+    surprise — like Mixxx, which ignores what it can't parse. Our own
+    round-trips always parse fully (selftest asserts the full list).
+    """
     assert data.startswith(b"\x01\x01"), "bad inner header"
     entries, off = [], 2
-    while True:
-        z = data.index(b"\x00", off)
-        name, off = data[off:z], z + 1
-        if not name:
-            assert off == len(data), "trailing content after terminator"
-            return entries
-        (size,) = struct.unpack(">I", data[off:off + 4])
-        off += 4
-        payload, off = data[off:off + size], off + size
-        if name == b"CUE":
-            idx = payload[1]
-            (pos,) = struct.unpack(">I", payload[2:6])
-            r, g, b = (deobfuscate(c) for c in payload[7:10])
-            label = payload[12:-1].decode("utf-8")
-            entries.append(Cue(idx, pos, label, (r, g, b)))
-        elif name == b"LOOP":
-            idx = payload[1]
-            s, e = struct.unpack(">II", payload[2:10])
-            r, g, b = (deobfuscate(c) for c in payload[15:18])
-            locked = payload[19]
-            label = payload[21:-1].decode("utf-8")
-            entries.append(Loop(idx, s, e, label, (r, g, b), locked))
-        elif name == b"COLOR":
-            r, g, b = (deobfuscate(c) for c in payload[1:4])
-            entries.append(TrackColor((r, g, b)))
-        else:
-            raise ValueError(f"unknown entry {name!r}")
+    try:
+        while True:
+            z = data.index(b"\x00", off)
+            name, off = data[off:z], z + 1
+            if not name:
+                return entries
+            (size,) = struct.unpack(">I", data[off:off + 4])
+            off += 4
+            payload, off = data[off:off + size], off + size
+            if name == b"CUE":
+                idx = payload[1]
+                (pos,) = struct.unpack(">I", payload[2:6])
+                r, g, b = (deobfuscate(c) for c in payload[7:10])
+                label = payload[12:-1].decode("utf-8")
+                entries.append(Cue(idx, pos, label, (r, g, b)))
+            elif name == b"LOOP":
+                idx = payload[1]
+                s, e = struct.unpack(">II", payload[2:10])
+                r, g, b = (deobfuscate(c) for c in payload[15:18])
+                locked = payload[19]
+                label = payload[21:-1].decode("utf-8")
+                entries.append(Loop(idx, s, e, label, (r, g, b), locked))
+            elif name == b"COLOR":
+                r, g, b = (deobfuscate(c) for c in payload[1:4])
+                entries.append(TrackColor((r, g, b)))
+            # unknown entry names (BPMLOCK, RBRUSH, ...) are skipped: Mixxx
+            # ignores what it can't parse, so do we — never crash on foreign
+            # payloads written by Serato DJ itself.
+    except (ValueError, struct.error, IndexError):
+        pass  # structural tail surprise: keep what parsed cleanly
     return entries
 
 
